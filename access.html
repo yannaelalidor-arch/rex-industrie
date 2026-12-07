@@ -86,6 +86,46 @@ async function verifyViewer(){
  finally{if(epoch===viewerEpoch)viewerChecking=false}
 }
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&viewerProduct)verifyViewer()});
+
+function prepareRexLogin(html){
+ const original="if(!u)return notify('Compte ou code de démonstration incorrect.');currentUser=u;localStorage.setItem(SESSION,tri);log('CONNEXION','Session',tri,roleLabel[u.role]);view='home';render();return";
+ const replacement="if(!u){rexPortalLoginMessage(f,'Compte ou code de démonstration incorrect.');return}currentUser=u;let sessionStored=true;try{localStorage.setItem(SESSION,tri)}catch(e){sessionStored=false}log('CONNEXION','Session',tri,roleLabel[u.role]);view='home';render();if(!sessionStored)notify('Session ouverte. La mémorisation locale est indisponible sur ce navigateur.');return";
+ const listener="document.addEventListener('submit',handleForm);";
+ const injected=String.raw`
+function rexPortalLoginMessage(form,message){
+ let p=form.querySelector('[data-portal-login-status]');
+ if(!p){p=document.createElement('p');p.setAttribute('data-portal-login-status','');p.setAttribute('role','alert');p.style.cssText='color:#8b1538;font-size:13px;margin:12px 0;line-height:1.5';form.appendChild(p)}
+ p.textContent=message;
+}
+function rexPortalLogin(form){
+ if(!form.reportValidity())return;
+ rexPortalLoginMessage(form,'Connexion en cours…');
+ try{handleForm({target:form,preventDefault(){}})}catch(e){
+  console.warn('REX demo login failed',e?.name||'Error');
+  if(form.isConnected)rexPortalLoginMessage(form,'La connexion n’a pas abouti. Fermez puis rouvrez le démonstrateur. Si le problème persiste, contactez le responsable du projet.');
+  else notify('Une erreur est survenue pendant l’ouverture du démonstrateur.');
+ }
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest?.('#login-form button[type="submit"]');
+ if(!button||button.disabled)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ rexPortalLogin(button.form);
+},true);
+document.addEventListener('keydown',event=>{
+ const form=event.target.closest?.('#login-form');
+ if(event.key!=='Enter'||event.isComposing||!form||event.target.tagName!=='INPUT')return;
+ event.preventDefault();event.stopImmediatePropagation();rexPortalLogin(form);
+},true);
+document.addEventListener('submit',event=>{
+ if(event.target.id==='login-form'){event.preventDefault();rexPortalLogin(event.target);return}
+ handleForm(event);
+});
+`;
+ if(!html.includes(original)||!html.includes(listener))throw Error("La version REX reçue ne correspond pas au correctif de connexion. Contactez le responsable du projet.");
+ return html.replace(original,replacement).replace("x.pin===v.pin","String(x.pin)===String(v.pin||'').trim()").replace(listener,()=>injected);
+}
+
 async function openDemo(id){
  const p=products[id];if(!p)throw Error("Produit inconnu");
  if(!userId||!/^[0-9a-f-]{36}$/i.test(userId))throw Error("Identité non vérifiée. Reconnectez-vous.");
@@ -98,6 +138,7 @@ async function openDemo(id){
  let html=await r.text();
  if(!/^\s*(?:<!doctype\s+html|<html\b)/i.test(html)||!/<head\b[^>]*>/i.test(html)||html.length>20000000)throw Error("Le démonstrateur reçu n’est pas valide.");
  if(epoch!==viewerEpoch||!session||el("workspace").hidden)return;
+ if(id==="rex-industrie")html=prepareRexLogin(html);
  // These are trusted, self-contained first-party demonstrations. Scope their browser data to this user and product.
  const prefix="demo-local:"+userId+":"+id+":";
  const bootstrap="(()=>{const prefix="+JSON.stringify(prefix)+
